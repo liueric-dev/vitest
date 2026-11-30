@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runVitest, StableTestFileOrderSorter } from '#test-utils'
+import { runInlineTests, runVitest, StableTestFileOrderSorter } from '#test-utils'
 import { trimReporterOutput } from './utils'
 
 describe('tree reporter', () => {
@@ -136,6 +136,67 @@ describe('tree reporter', () => {
              ✓ nested b1 test [...]ms
              ✓ nested b2 test [...]ms
              ✓ nested b3 test [...]ms"
+    `)
+  })
+
+  it('reports beforeAll and afterAll slower than slowTestThreshold', async () => {
+    const { stdout, stderr } = await runInlineTests(
+      {
+        'hooks.test.ts': /* ts */ `
+          import { afterAll, aroundAll, beforeAll, describe, test } from 'vitest'
+
+          const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+          beforeAll(() => sleep(100))
+
+          describe('slow hooks', () => {
+            beforeAll(() => sleep(100))
+            afterAll(() => sleep(100))
+
+            describe('nested', () => {
+              test('fast', () => {})
+            })
+          })
+
+          describe('aroundAll and cleanup', () => {
+            aroundAll(async (runSuite) => {
+              await sleep(100)
+              await runSuite()
+            })
+            beforeAll(() => () => sleep(100))
+
+            test('fast', () => {})
+          })
+
+          describe('fast hooks', () => {
+            beforeAll(() => {})
+            afterAll(() => {})
+
+            test('fast', () => {})
+          })
+        `,
+      },
+      {
+        reporters: [['tree', { isTTY: false, summary: false }]],
+        slowTestThreshold: 50,
+      },
+    )
+
+    expect(stderr).toBe('')
+    expect(trimReporterOutput(stdout)).toMatchInlineSnapshot(`
+      "✓ hooks.test.ts (3 tests) [...]ms
+         ↳ beforeAll [...]ms
+         ✓ slow hooks (1)
+           ↳ beforeAll [...]ms
+           ✓ nested (1)
+             ✓ fast [...]ms
+           ↳ afterAll [...]ms
+         ✓ aroundAll and cleanup (1)
+           ↳ beforeAll [...]ms
+           ✓ fast [...]ms
+           ↳ afterAll [...]ms
+         ✓ fast hooks (1)
+           ✓ fast [...]ms"
     `)
   })
 })
