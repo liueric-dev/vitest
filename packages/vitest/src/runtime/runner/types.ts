@@ -245,6 +245,10 @@ export interface TaskResult {
    * State of related to this task hooks. Useful during reporting.
    */
   hooks?: Partial<Record<keyof SuiteHooks, TaskState>>
+  /** @internal */
+  beforeAllDuration?: number
+  /** @internal */
+  afterAllDuration?: number
   /**
    * The number of times the task has been retried across all repeats.
    */

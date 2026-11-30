@@ -999,6 +999,7 @@ async function runSuite(suite: Suite, runner: VitestRunner): Promise<void> {
     updateTask('suite-finished', suite, runner)
   } else {
     let suiteRan = false
+    let childrenEnd: number | undefined
 
     try {
       await callAroundAllHooks(suite, async () => {
@@ -1013,6 +1014,8 @@ async function runSuite(suite: Suite, runner: VitestRunner): Promise<void> {
             failTask(suite.result!, e, runner.config._diffOptions)
             markTasksAsSkipped(suite, runner)
             return
+          } finally {
+            suite.result!.beforeAllDuration = now() - start
           }
 
           // run suite children
@@ -1043,6 +1046,7 @@ async function runSuite(suite: Suite, runner: VitestRunner): Promise<void> {
             }
           }
         } finally {
+          childrenEnd = now()
           // afterAll runs even if beforeAll or suite children fail
           try {
             await $('suite.afterAll', () =>
@@ -1081,7 +1085,11 @@ async function runSuite(suite: Suite, runner: VitestRunner): Promise<void> {
       }
     }
 
-    suite.result.duration = now() - start
+    const end = now()
+    suite.result.duration = end - start
+    if (childrenEnd !== undefined) {
+      suite.result.afterAllDuration = end - childrenEnd
+    }
 
     await runner.onAfterRunSuite?.(suite)
 

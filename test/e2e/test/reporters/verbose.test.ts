@@ -1,6 +1,6 @@
 import type { TestSpecification } from 'vitest/node'
 import { expect, test } from 'vitest'
-import { runVitest } from '#test-utils'
+import { runInlineTests, runVitest } from '#test-utils'
 
 test('duration', async () => {
   const { stdout } = await runVitest({
@@ -186,6 +186,42 @@ test('hides skipped tests when --hideSkippedTests and in non-TTY', async () => {
        → expected 'should fail' to be 'as expected' // Object.is equality
      ✓ fixtures/reporters/verbose/example-2.test.ts > test 0.1 [...]ms
      ✓ fixtures/reporters/verbose/example-2.test.ts > suite 1.1 > test 1.1 [...]ms"
+  `)
+})
+
+test('prints beforeAll and afterAll slower than slowTestThreshold', async () => {
+  const { stdout, stderr } = await runInlineTests(
+    {
+      'hooks.test.ts': /* ts */ `
+        import { afterAll, beforeAll, describe, test } from 'vitest'
+
+        const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+        beforeAll(() => sleep(100))
+
+        describe('slow hooks', () => {
+          afterAll(() => sleep(100))
+          test('fast', () => {})
+        })
+
+        describe('fast hooks', () => {
+          beforeAll(() => {})
+          test('fast', () => {})
+        })
+      `,
+    },
+    {
+      reporters: [['verbose', { isTTY: false, summary: false }]],
+      slowTestThreshold: 50,
+    },
+  )
+
+  expect(stderr).toBe('')
+  expect(trimReporterOutput(stdout)).toMatchInlineSnapshot(`
+    "✓ hooks.test.ts > slow hooks > fast [...]ms
+     ↳ hooks.test.ts > slow hooks > afterAll [...]ms
+     ✓ hooks.test.ts > fast hooks > fast [...]ms
+     ↳ hooks.test.ts > beforeAll [...]ms"
   `)
 })
 
