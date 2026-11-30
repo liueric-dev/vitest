@@ -232,7 +232,9 @@ export abstract class BaseReporter implements Reporter {
             this.printTestSuite(child)
           }
 
+          this.printSlowSuiteHook(child, 'beforeAll')
           visit(suiteState, child.children)
+          this.printSlowSuiteHook(child, 'afterAll')
         } else {
           const testResult = child.result()
 
@@ -262,7 +264,9 @@ export abstract class BaseReporter implements Reporter {
     }
 
     try {
+      this.printSlowSuiteHook(testModule, 'beforeAll')
       visit(moduleState, testModule.children)
+      this.printSlowSuiteHook(testModule, 'afterAll')
     } finally {
       this.log = originalLog
     }
@@ -374,17 +378,67 @@ export abstract class BaseReporter implements Reporter {
     this.log(` ${indentation}${state} ${testSuite.name} ${c.dim(`(${tests.length})`)}`)
   }
 
-  // When a test line is emitted while renderSucceed is off (e.g. slow tests
-  // or inline benchmarks in CI), its parent describe suites were never printed
+  /** @internal */
+  protected getSlowSuiteHookLabel(
+    entity: TestSuite | TestModule,
+    name: 'beforeAll' | 'afterAll',
+  ): string | undefined {
+    const result = entity.task.result
+    if (result?.startTime == null || result.duration == null) {
+      return
+    }
+
+    let firstStart = Infinity
+    let lastEnd = -Infinity
+    for (const child of entity.children) {
+      const { startTime, duration } = child.task.result ?? {}
+      if (startTime == null || duration == null) {
+        continue
+      }
+      firstStart = Math.min(firstStart, startTime)
+      lastEnd = Math.max(lastEnd, startTime + duration)
+    }
+    // no child ran (e.g. beforeAll failed), nothing to measure against
+    if (firstStart === Infinity) {
+      return
+    }
+
+    const duration = Math.round(
+      name === 'beforeAll'
+        ? firstStart - result.startTime
+        : result.startTime + result.duration - lastEnd,
+    )
+    if (duration > this.ctx.config.slowTestThreshold) {
+      return `${name}${c.yellow(` ${duration}${c.dim('ms')}`)}`
+    }
+  }
+
+  private printSlowSuiteHook(entity: TestSuite | TestModule, name: 'beforeAll' | 'afterAll'): void {
+    const label = this.getSlowSuiteHookLabel(entity, name)
+    if (!label) {
+      return
+    }
+
+    let padding = '  '
+    if (entity.type === 'suite') {
+      this.printAncestorSuites(entity)
+      padding = '  '.repeat(getIndentation(entity.task) + 1)
+    }
+
+    this.log(` ${padding}${c.dim(F_DOWN_RIGHT)} ${label}`)
+  }
+
+  // When a test or hook line is emitted while renderSucceed is off (e.g. slow
+  // tests or inline benchmarks in CI), its describe suites were never printed
   // by the outer visitor. Walk up and print any that are still missing so the
   // nesting matches what the TTY output would show.
-  private printAncestorSuites(test: TestCase): void {
+  private printAncestorSuites(entity: TestCase | TestSuite): void {
     if (this.renderSucceed) {
       return
     }
 
     const suites: TestSuite[] = []
-    let parent = test.parent
+    let parent: TestSuite | TestModule = entity.type === 'suite' ? entity : entity.parent
     while (parent.type === 'suite' && !this._printedSuites.has(parent.id)) {
       suites.push(parent)
       parent = parent.parent

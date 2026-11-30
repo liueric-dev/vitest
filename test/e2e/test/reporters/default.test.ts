@@ -108,6 +108,53 @@ describe('default reporter', async () => {
     `)
   })
 
+  test('prints slow beforeAll and afterAll with their suites when renderSucceed is off', async () => {
+    const { stdout, stderr } = await runInlineTests(
+      {
+        'a.test.ts': /* ts */ `
+          import { afterAll, beforeAll, describe, test } from 'vitest'
+
+          describe('fast hooks', () => {
+            beforeAll(() => {})
+            afterAll(() => {})
+            test('fast', () => {})
+          })
+        `,
+        'b.test.ts': /* ts */ `
+          import { afterAll, beforeAll, describe, test } from 'vitest'
+
+          const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+          describe('outer', () => {
+            describe('inner', () => {
+              beforeAll(() => sleep(100))
+              afterAll(() => sleep(100))
+              test('fast', () => {})
+            })
+          })
+        `,
+      },
+      {
+        reporters: [['default', { isTTY: false, summary: false }]],
+        slowTestThreshold: 50,
+        fileParallelism: false,
+        sequence: {
+          sequencer: StableTestFileOrderSorter,
+        },
+      },
+    )
+
+    expect(stderr).toBe('')
+    expect(trimReporterOutput(stdout)).toMatchInlineSnapshot(`
+      "✓ a.test.ts (1 test) [...]ms
+       ✓ b.test.ts (1 test) [...]ms
+         ✓ outer (1)
+           ✓ inner (1)
+             ↳ beforeAll [...]ms
+             ↳ afterAll [...]ms"
+    `)
+  })
+
   test('prints parent describe suites for inline benchmarks when renderSucceed is off', async () => {
     const { stdout, stderr } = await runInlineTests(
       {
